@@ -87,10 +87,12 @@ private[http2] object RequestParsing {
           headers: VectorBuilder[HttpHeader]): HttpRequest = {
         val regularConnect = method == HttpMethods.CONNECT && serverSettings.http2Settings.acceptConnectRequests
         if (regularConnect) {
-          checkRequiredPseudoHeader(":authority", authority)
+          // Invalid CONNECT targets are request-local (RFC 9113 sections 8.5 and 8.1.1).
+          if (authority eq null)
+            parseError("Mandatory pseudo-header ':authority' missing")
           if (scheme != null || pathAndRawQuery != null || authority.host.isEmpty || authority.port <= 0 ||
             authority.port > 65535 || authority.userinfo.nonEmpty)
-            protocolError("Invalid regular CONNECT request target")
+            parseError("Invalid regular CONNECT request target")
         } else {
           // Required for ordinary requests: https://www.rfc-editor.org/rfc/rfc9113.html#section-8.3.1
           checkRequiredPseudoHeader(":scheme", scheme)
