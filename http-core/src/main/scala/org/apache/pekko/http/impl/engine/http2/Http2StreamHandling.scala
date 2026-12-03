@@ -207,7 +207,10 @@ private[http2] trait Http2StreamHandling extends GraphStageLogic with LogHelper 
     val successfulConnect = connect.nonEmpty && status.exists(_.startsWith("2"))
     val accepted =
       connect.exists(token => outgoing.correlationAttributes.get(Http2ConnectData.acceptance).contains(token))
-    if (connect.nonEmpty && !(successfulConnect && accepted)) rejectedConnects += outgoing.streamId
+    val malformedRequest = outgoing.correlationAttributes.contains(RequestErrorFlow.MalformedRequestKey)
+    // Parser-generated rejections already have one stream-error cleanup path.
+    if (connect.nonEmpty && !malformedRequest && !(successfulConnect && accepted))
+      rejectedConnects += outgoing.streamId
 
     // A response to a HEAD request must not carry content (RFC 9110 section 9.3.2), but it can advertise the
     // representation length a GET would have received (section 8.6).
@@ -251,8 +254,6 @@ private[http2] trait Http2StreamHandling extends GraphStageLogic with LogHelper 
     stream.initialHeaders.priorityInfo.foreach(multiplexer.updatePriority)
     if (streamFor(stream.streamId) != Closed) {
       multiplexer.pushControlFrame(stream.initialHeaders)
-      val malformedRequest = stream.correlationAttributes.contains(RequestErrorFlow.MalformedRequestKey)
-
       if (stream.initialHeaders.endStream) {
         updateState(stream.streamId, _.handleOutgoingCreatedAndFinished(stream.correlationAttributes),
           "handleOutgoingCreatedAndFinished")
