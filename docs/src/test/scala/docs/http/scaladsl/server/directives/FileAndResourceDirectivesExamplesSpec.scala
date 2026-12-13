@@ -14,11 +14,8 @@
 package docs.http.scaladsl.server.directives
 
 import org.apache.pekko
-import pekko.http.scaladsl.marshalling.ToEntityMarshaller
 import pekko.http.scaladsl.model.StatusCodes
 import pekko.http.scaladsl.server.RoutingSpec
-import pekko.http.scaladsl.server.directives.DirectoryListing
-import pekko.http.scaladsl.server.directives.FileAndResourceDirectives.DirectoryRenderer
 import docs.CompileOnlySpec
 
 class FileAndResourceDirectivesExamplesSpec extends RoutingSpec with CompileOnlySpec {
@@ -70,26 +67,47 @@ class FileAndResourceDirectivesExamplesSpec extends RoutingSpec with CompileOnly
       }
     // #content-type-resolver-with-extensions
   }
-  "listDirectoryContents-examples" in compileOnlySpec {
-    // #listDirectoryContents-examples
-    val route =
-      concat(
-        path("tmp") {
-          listDirectoryContents("/tmp")
-        },
-        path("custom") {
-          // implement your custom renderer here
-          val renderer = new DirectoryRenderer {
-            override def marshaller(renderVanityFooter: Boolean): ToEntityMarshaller[DirectoryListing] = ???
-          }
-          listDirectoryContents("/tmp")(renderer)
-        })
+  "listDirectoryContents-examples" in {
+    import java.nio.file.Files
 
-    // tests:
-    Get("/logs/example") ~> route ~> check {
-      responseAs[String] shouldEqual "example file contents"
+    val directory = Files.createTempDirectory("pekko-http-listing")
+    val notes = directory.resolve("notes.txt")
+    val index = directory.resolve("index.txt")
+    try {
+      Files.createFile(notes)
+      Files.createFile(index)
+
+      // #listDirectoryContents-examples
+      import org.apache.pekko.http.scaladsl.marshalling.Marshaller
+      import org.apache.pekko.http.scaladsl.model.ContentTypes
+      import org.apache.pekko.http.scaladsl.server.directives.DirectoryListing
+      import org.apache.pekko.http.scaladsl.server.directives.FileAndResourceDirectives.DirectoryRenderer
+
+      // Here, directory is a Path containing index.txt and notes.txt.
+      val namesOnly: DirectoryRenderer = _ =>
+        Marshaller.StringMarshaller.compose[DirectoryListing](_.files.map(_.getName).sorted.mkString("\n"))
+
+      val route =
+        concat(
+          path("files") { listDirectoryContents(directory.toString) },
+          path("names") { listDirectoryContents(directory.toString)(namesOnly) })
+
+      // tests:
+      Get("/files") ~> route ~> check {
+        status shouldEqual StatusCodes.OK
+        contentType shouldEqual ContentTypes.`text/html(UTF-8)`
+      }
+      Get("/names") ~> route ~> check {
+        status shouldEqual StatusCodes.OK
+        contentType shouldEqual ContentTypes.`text/plain(UTF-8)`
+        responseAs[String] shouldEqual "index.txt\nnotes.txt"
+      }
+      // #listDirectoryContents-examples
+    } finally {
+      Files.deleteIfExists(notes)
+      Files.deleteIfExists(index)
+      Files.delete(directory)
     }
-    // #listDirectoryContents-examples
   }
   "getFromBrowseableDirectory-examples" in compileOnlySpec {
     // #getFromBrowseableDirectory-examples

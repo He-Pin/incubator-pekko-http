@@ -13,15 +13,17 @@
 
 package docs.http.javadsl.server.directives;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.apache.pekko.http.javadsl.model.HttpRequest;
 import org.apache.pekko.http.javadsl.model.StatusCodes;
 import org.apache.pekko.http.javadsl.server.PathMatchers;
 import org.apache.pekko.http.javadsl.server.Route;
-import org.apache.pekko.http.javadsl.server.directives.DirectoryRenderer;
 import org.apache.pekko.http.javadsl.testkit.JUnitJupiterRouteTest;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
-import scala.NotImplementedError;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.apache.pekko.http.javadsl.server.PathMatchers.segment;
 
@@ -36,7 +38,13 @@ import static org.apache.pekko.http.javadsl.server.Directives.path;
 
 // #getFromResource
 // #listDirectoryContents
+import java.io.File;
+import java.util.stream.Collectors;
+import org.apache.pekko.http.javadsl.marshalling.Marshaller;
+import org.apache.pekko.http.javadsl.model.ContentTypes;
 import org.apache.pekko.http.javadsl.server.Directives;
+import org.apache.pekko.http.javadsl.server.directives.DirectoryRenderer;
+import org.apache.pekko.http.javadsl.testkit.TestRoute;
 
 import static org.apache.pekko.http.javadsl.server.Directives.listDirectoryContents;
 import static org.apache.pekko.http.javadsl.server.Directives.path;
@@ -115,26 +123,39 @@ public class FileAndResourceDirectivesExamplesTest extends JUnitJupiterRouteTest
     // #getFromResource
   }
 
-  @Disabled("Compile only test")
   @Test
-  public void testListDirectoryContents() {
+  public void testListDirectoryContents(@TempDir Path directory) throws IOException {
+    Files.createFile(directory.resolve("notes.txt"));
+    Files.createFile(directory.resolve("index.txt"));
+
     // #listDirectoryContents
+    // Here, directory is a Path containing index.txt and notes.txt.
+    final DirectoryRenderer namesOnly =
+        renderVanityFooter ->
+            Marshaller.stringToEntity()
+                .compose(
+                    listing ->
+                        listing.getFiles().stream()
+                            .map(File::getName)
+                            .sorted()
+                            .collect(Collectors.joining("\n")));
+
     final Route route =
         Directives.concat(
-            path("tmp", () -> listDirectoryContents("/tmp")),
-            path(
-                "custom",
-                () -> {
-                  // implement your custom renderer here
-                  final DirectoryRenderer renderer =
-                      renderVanityFooter -> {
-                        throw new NotImplementedError();
-                      };
-                  return listDirectoryContents(renderer, "/tmp");
-                }));
+            path("files", () -> listDirectoryContents(directory.toString())),
+            path("names", () -> listDirectoryContents(namesOnly, directory.toString())));
 
     // tests:
-    testRoute(route).run(HttpRequest.GET("/logs/example")).assertEntity("example file contents");
+    final TestRoute listing = testRoute(route);
+    listing
+        .run(HttpRequest.GET("/files"))
+        .assertStatusCode(StatusCodes.OK)
+        .assertContentType(ContentTypes.TEXT_HTML_UTF8);
+    listing
+        .run(HttpRequest.GET("/names"))
+        .assertStatusCode(StatusCodes.OK)
+        .assertContentType(ContentTypes.TEXT_PLAIN_UTF8)
+        .assertEntity("index.txt\nnotes.txt");
     // #listDirectoryContents
   }
 
